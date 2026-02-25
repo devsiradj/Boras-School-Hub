@@ -1,38 +1,34 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import { documents, type InsertDocument, type Document } from "@shared/schema";
+import { eq, and } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getDocuments(year?: string, branch?: string): Promise<Document[]>;
+  createDocument(doc: InsertDocument & { fileUrl: string; fileType: string }): Promise<Document>;
+  deleteDocument(id: number): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getDocuments(year?: string, branch?: string): Promise<Document[]> {
+    let query = db.select().from(documents);
+    if (year && branch) {
+      return await query.where(and(eq(documents.year, year), eq(documents.branch, branch)));
+    } else if (year) {
+      return await query.where(eq(documents.year, year));
+    } else if (branch) {
+      return await query.where(eq(documents.branch, branch));
+    }
+    return await query;
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async createDocument(doc: InsertDocument & { fileUrl: string; fileType: string }): Promise<Document> {
+    const [document] = await db.insert(documents).values(doc).returning();
+    return document;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async deleteDocument(id: number): Promise<void> {
+    await db.delete(documents).where(eq(documents.id, id));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
